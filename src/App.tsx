@@ -11,6 +11,9 @@ import { AppProvider, useApp } from './contexts/AppContext';
 const Onboarding = lazy(() => import('./pages/Onboarding'));
 const Home = lazy(() => import('./pages/Home'));
 const Scan = lazy(() => import('./pages/Scan'));
+const CountCurrency = lazy(() => import('./pages/CountCurrency'));
+const TextDetection = lazy(() => import('./pages/TextDetection'));
+const ObjectDetection = lazy(() => import('./pages/ObjectDetection'));
 const Upload = lazy(() => import('./pages/Upload'));
 const Recognition = lazy(() => import('./pages/Recognition'));
 const Result = lazy(() => import('./pages/Result'));
@@ -62,6 +65,9 @@ export default function App() {
                 <Route path="/onboarding" element={<Onboarding />} />
                 <Route path="/home" element={<Home />} />
                 <Route path="/scan" element={<Scan />} />
+                <Route path="/count" element={<CountCurrency />} />
+                <Route path="/text-detection" element={<TextDetection />} />
+                <Route path="/object-detection" element={<ObjectDetection />} />
                 <Route path="/upload" element={<Upload />} />
                 <Route path="/recognition" element={<Recognition />} />
                 <Route path="/result" element={<Result />} />

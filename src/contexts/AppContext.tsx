@@ -1,10 +1,16 @@
-import React, { createContext, useContext, useState, useEffect, useCallback, type ReactNode } from 'react';
-import type { RecognitionResult } from '../types';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, useRef, type ReactNode } from 'react';
+import { DENOMINATION_VALUES, type RecognitionResult, type SessionNote } from '../types';
 import { recognitionService } from '../services/recognitionService';
 
 const ONBOARDING_KEY = 'drishti_onboarding_completed';
 
 type RecognitionMode = 'demo' | 'real';
+
+export interface SessionScanAddition {
+  scanId: string;
+  added: number;
+  total: number;
+}
 
 interface AppContextValue {
   recognitionMode: RecognitionMode;
@@ -19,6 +25,12 @@ interface AppContextValue {
   setIsProcessing: (processing: boolean) => void;
   hasCompletedOnboarding: boolean;
   completeOnboarding: () => void;
+  sessionTotal: number;
+  sessionNotes: SessionNote[];
+  lastSessionAddition: SessionScanAddition | null;
+  addScanToSession: (result: RecognitionResult) => SessionScanAddition | null;
+  clearLastSessionAddition: () => void;
+  clearSessionTotal: () => void;
 }
 
 const AppContext = createContext<AppContextValue | undefined>(undefined);
@@ -34,6 +46,9 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
   const [isModelAvailable, setIsModelAvailable] = useState(false);
   const [capturedImage, setCapturedImage] = useState<string | null>(null);
   const [isProcessing, setIsProcessing] = useState(false);
+  const [sessionNotes, setSessionNotes] = useState<SessionNote[]>([]);
+  const sessionNotesRef = useRef<SessionNote[]>([]);
+  const [lastSessionAddition, setLastSessionAddition] = useState<SessionScanAddition | null>(null);
   const [hasCompletedOnboarding, setHasCompletedOnboarding] = useState(() => {
     try {
       return localStorage.getItem(ONBOARDING_KEY) === 'true';
@@ -41,6 +56,11 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
       return false;
     }
   });
+
+  const sessionTotal = useMemo(
+    () => sessionNotes.reduce((sum, note) => sum + note.value, 0),
+    [sessionNotes],
+  );
 
   const setRecognitionMode = useCallback((mode: RecognitionMode) => {
     setUserOverrodeMode(true);
@@ -78,6 +98,55 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
     }
   }, []);
 
+  const addScanToSession = useCallback((result: RecognitionResult): SessionScanAddition | null => {
+    if (!result) return null;
+    if (result.status === 'uncertain') return null;
+    if (String(result.denomination).toLowerCase() === 'uncertain') return null;
+    if (!result.isDemo && result.confidence !== undefined && result.confidence < 0.5) {
+      return null;
+    }
+
+    const value = DENOMINATION_VALUES[result.denomination];
+    if (!value || value <= 0) return null;
+
+    // Prevent duplicate addition for the same scan result ID (e.g. StrictMode double-invoke)
+    if (sessionNotesRef.current.some((note) => note.id === result.id)) {
+      const existingTotal = sessionNotesRef.current.reduce((sum, note) => sum + note.value, 0);
+      return { scanId: result.id, added: value, total: existingTotal };
+    }
+
+    const newNote: SessionNote = {
+      id: result.id,
+      denomination: result.denomination,
+      value,
+      timestamp: result.timestamp,
+      isDemo: result.isDemo,
+    };
+
+    const updatedNotes = [...sessionNotesRef.current, newNote];
+    sessionNotesRef.current = updatedNotes;
+    setSessionNotes(updatedNotes);
+
+    const newTotal = updatedNotes.reduce((sum, note) => sum + note.value, 0);
+    const addition: SessionScanAddition = {
+      scanId: result.id,
+      added: value,
+      total: newTotal,
+    };
+    setLastSessionAddition(addition);
+    return addition;
+  }, []);
+
+  const clearLastSessionAddition = useCallback(() => {
+    setLastSessionAddition(null);
+  }, []);
+
+  const clearSessionTotal = useCallback(() => {
+    sessionNotesRef.current = [];
+    setSessionNotes([]);
+    setLastSessionAddition(null);
+  }, []);
+
   return (
     <AppContext.Provider
       value={{
@@ -93,6 +162,12 @@ export const AppProvider: React.FC<AppProviderProps> = ({ children }) => {
         setIsProcessing,
         hasCompletedOnboarding,
         completeOnboarding,
+        sessionTotal,
+        sessionNotes,
+        lastSessionAddition,
+        addScanToSession,
+        clearLastSessionAddition,
+        clearSessionTotal,
       }}
     >
       {children}

@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
-import { Mic, MicOff, VolumeX, RotateCcw, Camera, History, HelpCircle, X, RefreshCw } from 'lucide-react';
+import { Mic, MicOff, VolumeX, RotateCcw, Camera, History, HelpCircle, X, RefreshCw, Calculator, Trash2 } from 'lucide-react';
 import { useVoice } from '../contexts/VoiceContext';
 import { useSettings } from '../contexts/SettingsContext';
+import { useApp } from '../contexts/AppContext';
 import type { VoiceCommandAction } from '../services/speechRecognitionService';
 
 interface VoiceCommandBarProps {
@@ -13,6 +14,7 @@ export const VoiceCommandBar: React.FC<VoiceCommandBarProps> = ({ onCaptureReque
   const navigate = useNavigate();
   const location = useLocation();
   const { settings } = useSettings();
+  const { sessionTotal, clearSessionTotal } = useApp();
   const {
     speak,
     stop,
@@ -46,6 +48,13 @@ export const VoiceCommandBar: React.FC<VoiceCommandBarProps> = ({ onCaptureReque
         break;
       case 'repeat_result':
         repeat();
+        break;
+      case 'repeat_total':
+        speak(`Total is ${sessionTotal} rupees.`);
+        break;
+      case 'clear_total':
+        clearSessionTotal();
+        speak('Session total cleared. Total is 0 rupees.');
         break;
       case 'stop_speaking':
         stop();
@@ -313,7 +322,41 @@ export const VoiceCommandBar: React.FC<VoiceCommandBarProps> = ({ onCaptureReque
                 </div>
               </button>
 
-              {/* 7. Help */}
+              {/* 7. Repeat Total */}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCommandSheet(false);
+                  executeAction('repeat_total');
+                }}
+                className="flex items-center gap-3 p-3 bg-navy-800 hover:bg-navy-700 active:bg-cyan-900/40 rounded-xl border-2 border-teal-500/40 text-left min-h-[52px]"
+                aria-label="Repeat Total command. Speaks the current running session total."
+              >
+                <Calculator className="w-5 h-5 text-teal-400 flex-shrink-0" aria-hidden="true" />
+                <div>
+                  <div className="text-sm font-bold text-white">Repeat Total</div>
+                  <div className="text-[11px] text-teal-300">Say &quot;Repeat Total&quot;</div>
+                </div>
+              </button>
+
+              {/* 8. Clear Total */}
+              <button
+                type="button"
+                onClick={() => {
+                  setShowCommandSheet(false);
+                  executeAction('clear_total');
+                }}
+                className="flex items-center gap-3 p-3 bg-navy-800 hover:bg-navy-700 active:bg-cyan-900/40 rounded-xl border-2 border-amber-500/40 text-left min-h-[52px]"
+                aria-label="Clear Total command. Resets the running session total to zero."
+              >
+                <Trash2 className="w-5 h-5 text-amber-400 flex-shrink-0" aria-hidden="true" />
+                <div>
+                  <div className="text-sm font-bold text-white">Clear Total</div>
+                  <div className="text-[11px] text-amber-300">Say &quot;Clear Total&quot;</div>
+                </div>
+              </button>
+
+              {/* 9. Help */}
               <button
                 type="button"
                 onClick={() => {

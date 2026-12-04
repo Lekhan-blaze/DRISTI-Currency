@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Volume2,
@@ -9,6 +9,8 @@ import {
   CheckCircle2,
   ShieldCheck,
   Cpu,
+  Calculator,
+  Trash2,
 } from 'lucide-react';
 import Layout from '../components/Layout';
 import Button from '../components/Button';
@@ -28,8 +30,17 @@ const DENOMINATION_NAMES: Record<string, { words: string; colorClass: string; de
 
 export default function Result() {
   const navigate = useNavigate();
-  const { currentResult, setCurrentResult, setCapturedImage } = useApp();
-  const { speak, stop, repeat, isSpeaking, announceDenomination, triggerHaptic } = useVoice();
+  const {
+    currentResult,
+    setCurrentResult,
+    setCapturedImage,
+    sessionTotal,
+    sessionNotes,
+    lastSessionAddition,
+    clearLastSessionAddition,
+    clearSessionTotal,
+  } = useApp();
+  const { speak, stop, repeat, isSpeaking, isAvailable, announceDenomination, triggerHaptic } = useVoice();
 
   // If no current result, attempt to grab latest from history
   const [result] = useState<RecognitionResult | null>(() => {
@@ -37,6 +48,9 @@ export default function Result() {
     const history = historyService.getHistory();
     return history.length > 0 ? history[0] : null;
   });
+
+  const hapticTriggeredIdRef = useRef<string | null>(null);
+  const announcedResultIdRef = useRef<string | null>(null);
 
   const denomKey = result?.denomination || '₹500';
   const meta = DENOMINATION_NAMES[denomKey] || {
@@ -46,12 +60,32 @@ export default function Result() {
   };
 
   useEffect(() => {
-    if (result) {
+    if (!result) return;
+    if (hapticTriggeredIdRef.current !== result.id) {
+      hapticTriggeredIdRef.current = result.id;
       triggerHaptic('success');
-      // Automatic announcement per spec: "This is an Indian five hundred rupee note."
+    }
+
+    if (!isAvailable) return;
+    if (announcedResultIdRef.current === result.id) return;
+    announcedResultIdRef.current = result.id;
+
+    if (lastSessionAddition && lastSessionAddition.scanId === result.id) {
+      speak(`Added ${lastSessionAddition.added} rupees. Total is ${lastSessionAddition.total} rupees.`);
+      clearLastSessionAddition();
+    } else {
+      // Viewing an existing history item without adding to session total
       announceDenomination(result.denomination, result.confidence);
     }
-  }, [result]);
+  }, [
+    result,
+    isAvailable,
+    lastSessionAddition,
+    speak,
+    announceDenomination,
+    triggerHaptic,
+    clearLastSessionAddition,
+  ]);
 
   const handleScanAnother = () => {
     setCapturedImage(null);
@@ -65,6 +99,17 @@ export default function Result() {
     if (!result) return;
     triggerHaptic('selection');
     announceDenomination(result.denomination, result.confidence);
+  };
+
+  const handleRepeatTotal = () => {
+    triggerHaptic('selection');
+    speak(`Total is ${sessionTotal} rupees.`);
+  };
+
+  const handleClearTotal = () => {
+    triggerHaptic('selection');
+    clearSessionTotal();
+    speak('Session total cleared. Total is 0 rupees.');
   };
 
   if (!result) {
@@ -161,6 +206,97 @@ export default function Result() {
             <span>Denomination identification only • Does not verify counterfeit notes</span>
           </div>
         </div>
+
+        {/* Running Session Total & Added Notes */}
+        <section
+          aria-label={`Session Total: ${sessionTotal} rupees across ${sessionNotes.length} ${sessionNotes.length === 1 ? 'note' : 'notes'}`}
+          className="rounded-2xl bg-[#0f2347] border border-cyan-500/30 p-4 space-y-3 text-left"
+        >
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-cyan-300">
+              <Calculator className="w-4 h-4" aria-hidden="true" />
+              Session Total
+            </span>
+            <span className="px-2.5 py-0.5 rounded-full text-xs font-bold bg-cyan-500/20 text-cyan-200 border border-cyan-500/30">
+              {sessionNotes.length} {sessionNotes.length === 1 ? 'Note' : 'Notes'}
+            </span>
+          </div>
+
+          <div className="flex items-baseline justify-between bg-black/25 rounded-xl px-4 py-3 border border-white/10">
+            <span className="text-sm font-semibold text-gray-300">Total Amount</span>
+            <span
+              className="text-3xl font-black text-teal-300 tracking-tight"
+              aria-live="polite"
+            >
+              ₹{sessionTotal}
+            </span>
+          </div>
+
+          {sessionNotes.length > 0 ? (
+            <div className="space-y-1.5">
+              <h2 className="text-xs font-bold uppercase tracking-wider text-gray-400">
+                Notes Added ({sessionNotes.length})
+              </h2>
+              <ul
+                className="space-y-1.5 max-h-44 overflow-y-auto pr-1"
+                aria-label="List of notes added to session total"
+              >
+                {sessionNotes.map((note, index) => {
+                  const noteMeta = DENOMINATION_NAMES[note.denomination];
+                  return (
+                    <li
+                      key={note.id}
+                      className="flex items-center justify-between rounded-xl bg-black/20 border border-white/10 px-3 py-2 text-sm"
+                    >
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <span className="text-xs font-bold text-gray-400 w-6">
+                          #{index + 1}
+                        </span>
+                        <span className="font-extrabold text-cyan-300">
+                          {note.denomination}
+                        </span>
+                        <span className="text-gray-300 truncate text-xs sm:text-sm">
+                          {noteMeta ? noteMeta.words : `${note.value} Rupees`}
+                        </span>
+                      </div>
+                      <span className="font-bold text-teal-300 flex-shrink-0">
+                        +₹{note.value}
+                      </span>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          ) : (
+            <p className="text-xs text-gray-400 text-center py-2">
+              No notes in current session total.
+            </p>
+          )}
+
+          <div className="grid grid-cols-2 gap-2 pt-1">
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={handleRepeatTotal}
+              iconLeft={<Volume2 className="w-4 h-4 text-cyan-300" aria-hidden="true" />}
+              aria-label="Repeat Total"
+              className="min-h-[48px] border-cyan-500/30"
+            >
+              Repeat Total
+            </Button>
+            <Button
+              variant="secondary"
+              size="md"
+              onClick={handleClearTotal}
+              disabled={sessionNotes.length === 0}
+              iconLeft={<Trash2 className="w-4 h-4 text-amber-300" aria-hidden="true" />}
+              aria-label="Clear Total"
+              className="min-h-[48px] border-amber-500/30"
+            >
+              Clear Total
+            </Button>
+          </div>
+        </section>
 
         {/* Voice Announcement Audio Controls */}
         <section

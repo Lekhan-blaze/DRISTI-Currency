@@ -44,22 +44,23 @@ const Header: React.FC<HeaderProps> = ({
       `}
     >
       {/* Back button or placeholder */}
-      <div className="w-12 flex items-center">
+      <div className="w-20 flex items-center">
         {showBack && (
           <button
             type="button"
-            onClick={() => navigate(-1)}
+            onClick={() => navigate('/home')}
             className="
-              p-2 rounded-xl
-              text-white/80 hover:text-white
+              px-2.5 py-2 rounded-xl
+              text-white/90 hover:text-white
               hover:bg-white/10 active:bg-white/20
               transition-colors duration-200
               min-w-[48px] min-h-[48px]
-              flex items-center justify-center
+              flex items-center gap-1 font-bold text-xs
             "
-            aria-label="Go back to previous screen"
+            aria-label="Back to home screen"
           >
-            <ArrowLeft className="w-6 h-6" aria-hidden="true" />
+            <ArrowLeft className="w-5 h-5" aria-hidden="true" />
+            <span>Back</span>
           </button>
         )}
       </div>

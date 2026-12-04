@@ -22,7 +22,14 @@ import type { RecognitionResult } from '../types';
 export default function Recognition() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
-  const { capturedImage, setCapturedImage, setCurrentResult, recognitionMode, setRecognitionMode } = useApp();
+  const {
+    capturedImage,
+    setCapturedImage,
+    setCurrentResult,
+    recognitionMode,
+    setRecognitionMode,
+    addScanToSession,
+  } = useApp();
   const { speak, announceError, triggerHaptic } = useVoice();
 
   const demoDenomParam = searchParams.get('demo');
@@ -92,6 +99,8 @@ export default function Recognition() {
     setIsProcessing(false);
     // Persist to history (sanitized, no images stored by default)
     historyService.addRecord(result);
+    // Add successful (not uncertain) scan to running session total
+    addScanToSession(result);
     // Store in global app context
     setCurrentResult(result);
     // Navigate to Result screen

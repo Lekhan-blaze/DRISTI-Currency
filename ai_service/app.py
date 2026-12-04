@@ -70,6 +70,17 @@ try:
 except Exception as e:
     logger.info(f"RapidOCR unavailable: {e}")
 
+# 3. Load YOLOv8s (COCO classes) for object detection
+yolo_model = None
+YOLO_MODEL_PATH = os.getenv("YOLO_MODEL_PATH", os.path.join(BASE_DIR, "models", "yolov8s.pt"))
+try:
+    from ultralytics import YOLO
+    yolo_source = YOLO_MODEL_PATH if os.path.exists(YOLO_MODEL_PATH) else "yolov8s.pt"
+    yolo_model = YOLO(yolo_source)
+    logger.info(f"YOLOv8 object detection model loaded successfully from {yolo_source}.")
+except Exception as e:
+    logger.warning(f"YOLOv8 object detection unavailable: {e}")
+
 VALID_NUMBERS = {"10", "20", "50", "100", "200", "500"}
 WORD_TO_DENOM: List[Tuple[str, str]] = [
     ("FIVE HUNDRED", "₹500"),
@@ -117,6 +128,21 @@ class PredictionResponse(BaseModel):
     is_uncertain: bool
     probabilities: Optional[Dict[str, float]] = None
     engine: str
+
+
+class OcrResponse(BaseModel):
+    text: str
+    lines: List[str]
+
+
+class DetectedObject(BaseModel):
+    label: str
+    confidence: float
+
+
+class ObjectsResponse(BaseModel):
+    objects: List[DetectedObject]
+    summary: str
 
 
 def _box_area(box: List[List[float]]) -> float:
@@ -298,7 +324,7 @@ async def root():
         "status": "ok",
         "service": "drishti-ai-inference",
         "engine": _active_engine_label(),
-        "endpoints": ["/api/health", "/api/model/status", "/api/predict", "/docs"],
+        "endpoints": ["/api/health", "/api/model/status", "/api/predict", "/api/ocr", "/api/objects", "/docs"],
     }
 
 
@@ -401,6 +427,121 @@ async def predict_banknote(image: UploadFile = File(...)):
     except Exception as e:
         logger.error(f"Inference error: {e}")
         raise HTTPException(status_code=500, detail=f"Inference failure: {str(e)}")
+
+
+def _run_ocr_pipeline(img_bgr: np.ndarray) -> OcrResponse:
+    """Run RapidOCR on an uploaded image and return detected text lines."""
+    if ocr_engine is None:
+        raise HTTPException(status_code=503, detail="RapidOCR engine is unavailable.")
+
+    ocr_img = _resize_for_ocr(img_bgr, max_side=1280)
+    result, _ = ocr_engine(ocr_img)
+    if not result:
+        return OcrResponse(text="", lines=[])
+
+    lines = [str(item[1]).strip() for item in result if str(item[1]).strip()]
+    if not lines:
+        return OcrResponse(text="", lines=[])
+
+    return OcrResponse(text=" ".join(lines), lines=lines)
+
+
+@app.post("/ocr", response_model=OcrResponse)
+@app.post("/api/ocr", response_model=OcrResponse)
+async def detect_text_ocr(image: UploadFile = File(...)):
+    """Accepts an image file and returns RapidOCR extracted text and lines."""
+    try:
+        contents = await image.read()
+        if len(contents) == 0:
+            raise HTTPException(status_code=400, detail="Empty image uploaded.")
+
+        nparr = np.frombuffer(contents, np.uint8)
+        img_bgr = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+
+        if img_bgr is None:
+            raise HTTPException(status_code=400, detail="Could not decode image with OpenCV.")
+
+        return await run_in_threadpool(_run_ocr_pipeline, img_bgr)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"OCR error: {e}")
+        raise HTTPException(status_code=500, detail=f"OCR failure: {str(e)}")
+
+
+def _format_object_summary(counts: Dict[str, int]) -> str:
+    """Format deduplicated object counts into a readable summary like 'chair, bottle and person'."""
+    parts: List[str] = []
+    for label, count in counts.items():
+        if count > 1:
+            parts.append(f"{count} {label}s")
+        else:
+            parts.append(label)
+
+    if not parts:
+        return ""
+    if len(parts) == 1:
+        return parts[0]
+    if len(parts) == 2:
+        return f"{parts[0]} and {parts[1]}"
+    return ", ".join(parts[:-1]) + f" and {parts[-1]}"
+
+
+def _run_objects_pipeline(img_bgr: np.ndarray) -> ObjectsResponse:
+    """Run YOLOv8s object detection with confidence >= 0.3 and imgsz=640, returning deduplicated objects + summary."""
+    if yolo_model is None:
+        raise HTTPException(status_code=503, detail="Object detection model (YOLOv8) is unavailable.")
+
+    results = yolo_model.predict(source=img_bgr, conf=0.3, imgsz=640, verbose=False)
+    counts: Dict[str, int] = {}
+    best_conf: Dict[str, float] = {}
+
+    if results and len(results) > 0 and results[0].boxes is not None:
+        names = results[0].names or {}
+        for box in results[0].boxes:
+            cls_id = int(box.cls[0])
+            conf = float(box.conf[0])
+            if conf < 0.3:
+                continue
+            label = str(names.get(cls_id, cls_id)).strip()
+            counts[label] = counts.get(label, 0) + 1
+            if label not in best_conf or conf > best_conf[label]:
+                best_conf[label] = conf
+
+    if not best_conf:
+        return ObjectsResponse(objects=[], summary="")
+
+    ordered_labels = sorted(best_conf.keys(), key=lambda lbl: best_conf[lbl], reverse=True)
+    objects = [
+        DetectedObject(label=lbl, confidence=round(best_conf[lbl], 3))
+        for lbl in ordered_labels
+    ]
+    ordered_counts = {lbl: counts[lbl] for lbl in ordered_labels}
+    summary = _format_object_summary(ordered_counts)
+    return ObjectsResponse(objects=objects, summary=summary)
+
+
+@app.post("/objects", response_model=ObjectsResponse)
+@app.post("/api/objects", response_model=ObjectsResponse)
+async def detect_objects(image: UploadFile = File(...)):
+    """Accepts an image file and returns YOLOv8 detected objects (conf >= 0.3, imgsz=640) and summary."""
+    try:
+        contents = await image.read()
+        if len(contents) == 0:
+            raise HTTPException(status_code=400, detail="Empty image uploaded.")
+
+        nparr = np.frombuffer(contents, np.uint8)
+        img_bgr = cv2.imdecode(nparr, cv2.IMREAD_COLOR)
+
+        if img_bgr is None:
+            raise HTTPException(status_code=400, detail="Could not decode image with OpenCV.")
+
+        return await run_in_threadpool(_run_objects_pipeline, img_bgr)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.error(f"Object detection error: {e}")
+        raise HTTPException(status_code=500, detail=f"Object detection failure: {str(e)}")
 
 
 if __name__ == "__main__":

@@ -88,6 +88,15 @@ export const DEFAULT_SETTINGS: AppSettings = {
 /** A history record extends the recognition result (photographs not stored by default) */
 export interface HistoryRecord extends RecognitionResult {}
 
+/** An individual note entry recorded in the current session total */
+export interface SessionNote {
+  id: string;
+  denomination: Denomination;
+  value: number;
+  timestamp: number;
+  isDemo: boolean;
+}
+
 /** Status of the ML recognition model */
 export interface ModelStatus {
   available: boolean;

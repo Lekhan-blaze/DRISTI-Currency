@@ -11,6 +11,8 @@ export type VoiceCommandAction =
   | 'scan_currency'
   | 'capture'
   | 'repeat_result'
+  | 'repeat_total'
+  | 'clear_total'
   | 'scan_again'
   | 'stop_speaking'
   | 'open_history'
@@ -82,6 +84,32 @@ class SpeechRecognitionService {
    */
   parseCommand(text: string): CommandMatch {
     const clean = text.toLowerCase().trim();
+
+    if (
+      clean.includes('clear total') ||
+      clean.includes('reset total') ||
+      clean.includes('zero total')
+    ) {
+      return {
+        action: 'clear_total',
+        transcript: clean,
+        feedbackText: '',
+      };
+    }
+
+    if (
+      clean.includes('repeat total') ||
+      clean.includes('what is the total') ||
+      clean.includes('say total') ||
+      clean.includes('read total') ||
+      clean.includes('total amount')
+    ) {
+      return {
+        action: 'repeat_total',
+        transcript: clean,
+        feedbackText: '',
+      };
+    }
 
     if (
       clean.includes('scan again') ||

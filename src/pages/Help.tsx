@@ -48,6 +48,8 @@ const FAQ_SECTIONS: AccordionItem[] = [
       '• "Scan Currency" — Opens the rear camera scanner directly.',
       '• "Capture" — Takes a picture of the banknote in camera view.',
       '• "Repeat Result" — Replays the last identified currency denomination.',
+      '• "Repeat Total" — Announces the current running session total.',
+      '• "Clear Total" — Resets the running session total back to 0 rupees.',
       '• "Scan Again" — Returns to camera scanner to identify another note.',
       '• "Stop Speaking" — Instantly silences audio announcements.',
       '• "Open History" — Navigates to your past scans log.',
@@ -178,7 +180,7 @@ export default function Help() {
             fullWidth
             onClick={() => {
               speak(
-                'Drishti AI Help Guide. Available voice commands are: Scan Currency, Capture, Repeat Result, Scan Again, Stop Speaking, Open History, and Help. Tap Push to Talk to use them. For TalkBack navigation, swipe right to move to next item and double-tap to activate.'
+                'Drishti AI Help Guide. Available voice commands are: Scan Currency, Capture, Repeat Result, Repeat Total, Clear Total, Scan Again, Stop Speaking, Open History, and Help. Tap Push to Talk to use them. For TalkBack navigation, swipe right to move to next item and double-tap to activate.'
               );
             }}
             iconLeft={<Volume2 className="w-4 h-4 text-cyan-400" aria-hidden="true" />}

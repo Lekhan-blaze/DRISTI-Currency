@@ -1,4 +1,5 @@
-import React, { ReactNode } from 'react';
+import React, { ReactNode, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useSettings } from '../contexts/SettingsContext';
 import Header from './Header';
 import BottomNav from './BottomNav';
@@ -19,9 +20,22 @@ const Layout: React.FC<LayoutProps> = ({
   showBack = false,
   onCaptureRequested,
 }) => {
+  const navigate = useNavigate();
   const { settings } = useSettings();
   const { highContrast, largeText, accessibilityMode } = settings;
   const isVisual = accessibilityMode === 'visual';
+
+  useEffect(() => {
+    if (!showBack) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        navigate('/home');
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [showBack, navigate]);
 
   return (
     <div

@@ -20,21 +20,25 @@ function mapMediaError(error: unknown): CameraError {
   if (error instanceof DOMException) {
     switch (error.name) {
       case 'NotAllowedError':
+      case 'PermissionDeniedError':
         return new CameraError(
           'Camera permission was denied. Please allow camera access in your browser settings.',
           'PERMISSION_DENIED',
         );
       case 'NotFoundError':
+      case 'DevicesNotFoundError':
         return new CameraError(
           'No camera device was found on this device.',
           'NOT_FOUND',
         );
       case 'NotReadableError':
+      case 'TrackStartError':
         return new CameraError(
           'The camera is already in use by another application.',
           'NOT_READABLE',
         );
       case 'OverconstrainedError':
+      case 'ConstraintNotSatisfiedError':
         return new CameraError(
           'The requested camera constraints could not be satisfied.',
           'OVERCONSTRAINED',
@@ -78,7 +82,7 @@ export async function requestCamera(
   }
 
   try {
-    const stream = await navigator.mediaDevices.getUserMedia({
+    return await navigator.mediaDevices.getUserMedia({
       video: {
         facingMode: { ideal: facingMode },
         width: { ideal: 1280 },
@@ -86,9 +90,21 @@ export async function requestCamera(
       },
       audio: false,
     });
-    return stream;
-  } catch (error) {
-    throw mapMediaError(error);
+  } catch (primaryError) {
+    const mapped = mapMediaError(primaryError);
+    if (mapped.type === 'PERMISSION_DENIED') {
+      throw mapped;
+    }
+
+    // Fallback to any available camera (e.g., laptop built-in webcam)
+    try {
+      return await navigator.mediaDevices.getUserMedia({
+        video: true,
+        audio: false,
+      });
+    } catch (fallbackError) {
+      throw mapMediaError(fallbackError);
+    }
   }
 }
 
@@ -107,6 +123,13 @@ export function stopCamera(stream: MediaStream): void {
 export async function captureFrame(
   videoElement: HTMLVideoElement,
 ): Promise<Blob> {
+  if (!videoElement.videoWidth || !videoElement.videoHeight) {
+    throw new CameraError(
+      'Camera preview is not ready yet. Please wait a moment and try again.',
+      'UNKNOWN',
+    );
+  }
+
   const canvas = document.createElement('canvas');
   canvas.width = videoElement.videoWidth;
   canvas.height = videoElement.videoHeight;

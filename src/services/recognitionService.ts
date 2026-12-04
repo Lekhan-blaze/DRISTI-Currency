@@ -8,6 +8,21 @@ const isNative = typeof Capacitor !== 'undefined' && Capacitor.isNativePlatform(
 
 export type BackendUrlSource = 'custom' | 'env' | 'origin' | 'unconfigured';
 
+export interface OcrResult {
+  text: string;
+  lines: string[];
+}
+
+export interface DetectedObjectItem {
+  label: string;
+  confidence: number;
+}
+
+export interface ObjectsResult {
+  objects: DetectedObjectItem[];
+  summary: string;
+}
+
 /**
  * Normalize a user-supplied or env-supplied backend URL.
  * Accepts full URLs (http://10.109.37.70:3001) or shorthand IPs/hosts (10.109.37.70 or 10.109.37.70:3001).
@@ -357,6 +372,113 @@ class RecognitionService {
     } catch {
       return false;
     }
+  }
+
+  async recognizeText(imageFile: File | Blob): Promise<OcrResult> {
+    const baseUrl = this.getEffectiveBaseUrl();
+    if (!baseUrl) {
+      throw new RecognitionError(
+        'Backend server URL is not configured.',
+        'BACKEND_NOT_CONFIGURED',
+      );
+    }
+
+    const formData = new FormData();
+    formData.append('image', imageFile, 'capture.jpg');
+
+    let response: Response;
+    try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 45000);
+      response = await fetch(`${baseUrl}/api/ocr`, {
+        method: 'POST',
+        body: formData,
+        signal: ctrl.signal,
+      });
+      clearTimeout(tid);
+    } catch {
+      throw new RecognitionError(
+        `Network error connecting to ${baseUrl}. Make sure the backend and Python AI service are running.`,
+        'NETWORK_ERROR',
+      );
+    }
+
+    if (!response.ok) {
+      if (response.status === 503) {
+        throw new RecognitionError(
+          'OCR service is unavailable. Make sure the Python AI service on port 8000 is running.',
+          'MODEL_UNAVAILABLE',
+        );
+      }
+      if (response.status === 504) {
+        throw new RecognitionError(
+          'OCR took too long to respond. Please try again.',
+          'NETWORK_ERROR',
+        );
+      }
+      throw new RecognitionError('Failed to extract text from image.', 'OCR_ERROR');
+    }
+
+    const payload = (await response.json()) as Partial<OcrResult>;
+    const lines = Array.isArray(payload.lines) ? payload.lines.map(String) : [];
+    const text = typeof payload.text === 'string' ? payload.text : lines.join(' ');
+    return { text, lines };
+  }
+
+  async detectObjects(imageFile: File | Blob): Promise<ObjectsResult> {
+    const baseUrl = this.getEffectiveBaseUrl();
+    if (!baseUrl) {
+      throw new RecognitionError(
+        'Backend server URL is not configured.',
+        'BACKEND_NOT_CONFIGURED',
+      );
+    }
+
+    const formData = new FormData();
+    formData.append('image', imageFile, 'capture.jpg');
+
+    let response: Response;
+    try {
+      const ctrl = new AbortController();
+      const tid = setTimeout(() => ctrl.abort(), 45000);
+      response = await fetch(`${baseUrl}/api/objects`, {
+        method: 'POST',
+        body: formData,
+        signal: ctrl.signal,
+      });
+      clearTimeout(tid);
+    } catch {
+      throw new RecognitionError(
+        `Network error connecting to ${baseUrl}. Make sure the backend and Python AI service are running.`,
+        'NETWORK_ERROR',
+      );
+    }
+
+    if (!response.ok) {
+      if (response.status === 503) {
+        throw new RecognitionError(
+          'Object detection service is unavailable. Make sure ultralytics is installed and the Python AI service is running.',
+          'MODEL_UNAVAILABLE',
+        );
+      }
+      if (response.status === 504) {
+        throw new RecognitionError(
+          'Object detection took too long to respond. Please try again.',
+          'NETWORK_ERROR',
+        );
+      }
+      throw new RecognitionError('Failed to detect objects in image.', 'OBJECT_DETECTION_ERROR');
+    }
+
+    const payload = (await response.json()) as Partial<ObjectsResult>;
+    const objects = Array.isArray(payload.objects)
+      ? payload.objects.map((obj) => ({
+          label: String(obj.label || ''),
+          confidence: typeof obj.confidence === 'number' ? obj.confidence : 0,
+        }))
+      : [];
+    const summary = typeof payload.summary === 'string' ? payload.summary : '';
+    return { objects, summary };
   }
 }
 

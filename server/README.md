@@ -1,195 +1,109 @@
 # Drishti AI — Backend Server
 
-Node.js / Express backend that sits between the Drishti AI frontend and the Python
-currency-recognition model service.
+Node.js / Express proxy server that sits between the Drishti AI frontend and the Python FastAPI AI service.
 
 ---
 
 ## Quick Start
 
 ```bash
-# 1. Install dependencies
+# 1. Install dependencies (from server/)
 npm install
 
-# 2. Copy the example env (or create your own .env)
-#    The repo already ships a .env — review and adjust as needed.
-
-# 3. Start in development mode (auto-restart on save, Node ≥ 18.11)
+# 2. Start in development mode (auto-restart on save, Node ≥ 18.11)
 npm run dev
 
-# 4. Or start in production mode
+# 3. Or start in production mode (or run `npm run server` from the repo root)
 npm start
 ```
 
-The server starts on **http://localhost:3001** by default.
+The server starts on **http://0.0.0.0:3001** by default.
 
 ---
 
 ## Environment Variables
 
-| Variable                   | Default                   | Description                                             |
-| -------------------------- | ------------------------- | ------------------------------------------------------- |
-| `PORT`                     | `3001`                    | Port the Express server listens on.                     |
-| `PYTHON_MODEL_SERVICE_URL` | `http://localhost:8000`   | Base URL of the Python model (FastAPI / Flask) service.  |
-| `ALLOWED_ORIGINS`          | `http://localhost:5173`   | Comma-separated list of origins allowed by CORS.        |
+| Variable | Default | Description |
+| --- | --- | --- |
+| `PORT` | `3001` | Port the Express server listens on. |
+| `HOST` | `0.0.0.0` | Network host interface to bind. |
+| `PYTHON_MODEL_SERVICE_URL` | `http://127.0.0.1:8000` | Base URL of the Python FastAPI AI service. |
+| `ALLOWED_ORIGINS` | `http://localhost:5173,http://localhost:3000,http://localhost:8080` | Comma-separated list of allowed CORS origins (private LAN and Capacitor origins are also permitted). |
 
-All variables are read from a `.env` file in the project root (powered by **dotenv**).
-
----
-
-## Connecting the Python Model Service
-
-The backend expects a Python service (e.g. FastAPI) running at `PYTHON_MODEL_SERVICE_URL`
-that exposes two endpoints:
-
-| Endpoint    | Method | Description                                                                 |
-| ----------- | ------ | --------------------------------------------------------------------------- |
-| `/health`   | GET    | Returns `200 OK` when the model is loaded and ready.                        |
-| `/predict`  | POST   | Accepts a multipart form with an `image` field and returns a JSON prediction. |
-
-**Expected prediction response from the Python service:**
-
-```json
-{
-  "denomination": "500",
-  "confidence": 0.97
-}
-```
-
-If `confidence < 0.5`, the backend automatically sets `denomination` to `"uncertain"`.
+Variables are loaded from the root `.env` file via **dotenv**.
 
 ---
 
 ## API Documentation
 
 ### `GET /api/health`
-
 Backend liveness check.
 
-**Response `200`**
-
-```json
-{
-  "status": "ok",
-  "service": "drishti-ai-backend",
-  "timestamp": "2026-11-24T12:00:00.000Z"
-}
-```
-
-**Example**
-
-```bash
-curl http://localhost:3001/api/health
-```
-
----
-
 ### `GET /api/model/status`
-
-Check whether the Python model service is reachable.
-
-**Response `200`**
-
-```json
-{
-  "available": true,
-  "modelName": "currency-cnn-v1",
-  "lastChecked": "2026-11-24T12:00:00.000Z",
-  "message": "AI model service is connected and ready"
-}
-```
-
-When the model service is **not** reachable:
-
-```json
-{
-  "available": false,
-  "modelName": "currency-cnn-v1",
-  "lastChecked": "2026-11-24T12:00:00.000Z",
-  "message": "AI model service is not connected"
-}
-```
-
-**Example**
-
-```bash
-curl http://localhost:3001/api/model/status
-```
-
----
+Checks whether the Python AI service is reachable and returns model availability metadata.
 
 ### `POST /api/predict`
-
-Upload an image for currency recognition.
-
-| Field   | Type   | Required | Description                        |
-| ------- | ------ | -------- | ---------------------------------- |
-| `image` | File   | Yes      | JPEG, JPG, PNG, or WebP (≤ 10 MB) |
+Proxies an `image` multipart upload (`jpeg`, `jpg`, `png`, `webp`, ≤ 10 MB) to `${PYTHON_MODEL_SERVICE_URL}/api/predict` for Indian Rupee denomination recognition.
 
 **Success Response `200`**
-
 ```json
 {
   "success": true,
+  "status": "success",
   "data": {
-    "denomination": "500",
+    "denomination": "₹500",
     "confidence": 0.97,
+    "engine": "rapidocr+cnn",
+    "status": "success",
     "timestamp": "2026-11-24T12:00:00.000Z"
   }
 }
 ```
+If `denomination === "uncertain"` or `confidence < 0.5`, `success` is `false` and `status` / `data.status` are `"uncertain"`.
 
-**Model Service Unavailable `503`**
+### `POST /api/ocr`
+Proxies an `image` multipart upload to `${PYTHON_MODEL_SERVICE_URL}/api/ocr` for RapidOCR text extraction.
 
+**Success Response `200`**
 ```json
 {
-  "success": false,
-  "error": "AI model service is not available. Please use Demo Mode."
+  "text": "HELLO WORLD",
+  "lines": ["HELLO", "WORLD"]
 }
 ```
 
-**No Image Uploaded `400`**
+### `POST /api/objects`
+Proxies an `image` multipart upload to `${PYTHON_MODEL_SERVICE_URL}/api/objects` for YOLOv8s object detection.
 
+**Success Response `200`**
 ```json
 {
-  "success": false,
-  "error": "No image file uploaded. Please attach an image in the 'image' field."
+  "objects": [
+    { "label": "chair", "confidence": 0.82 }
+  ],
+  "summary": "chair, bottle and person"
 }
-```
-
-**Examples**
-
-```bash
-# Predict with a local image
-curl -X POST http://localhost:3001/api/predict \
-  -F "image=@./sample_note.jpg"
-
-# Predict with a PNG
-curl -X POST http://localhost:3001/api/predict \
-  -F "image=@./500_rupee.png"
 ```
 
 ---
 
 ## Error Handling
 
-| Status | Scenario                                       |
-| ------ | ---------------------------------------------- |
-| `400`  | Missing image, wrong file type, file too large  |
-| `404`  | Unknown route                                  |
-| `502`  | Python model service returned an error          |
-| `503`  | Python model service is unreachable             |
-| `500`  | Unexpected internal server error                |
-
-Internal error details are **never** exposed to the client.
+| Status | Scenario |
+| --- | --- |
+| `400` | Missing image, unsupported file type, or file larger than 10 MB |
+| `404` | Unknown route |
+| `502` | Python AI service returned an unexpected error |
+| `503` | Python AI service is unreachable or required model is unavailable |
+| `504` | Python AI inference timed out (> 45 s) |
+| `500` | Unexpected internal server error |
 
 ---
 
 ## Project Structure
 
-```
+```text
 server/
-├── .env            # Environment variables
 ├── index.js        # Express application entry point
 ├── package.json    # Project metadata & dependencies
 └── README.md       # This file

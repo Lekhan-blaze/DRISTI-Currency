@@ -233,6 +233,77 @@ app.post("/api/predict", upload.single("image"), async (req, res, next) => {
   }
 });
 
+// Shared helper to forward multipart image uploads to Python vision endpoints
+async function forwardImageToPython(req, res, endpointPath, serviceLabel) {
+  if (!req.file) {
+    return res.status(400).json({
+      success: false,
+      status: "error",
+      error: "No image file uploaded. Please attach an image in the 'image' field.",
+    });
+  }
+
+  const blob = new Blob([req.file.buffer], { type: req.file.mimetype });
+  const formData = new FormData();
+  formData.append("image", blob, req.file.originalname || "capture.jpg");
+
+  let response;
+  try {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 45000);
+
+    response = await fetch(`${PYTHON_MODEL_SERVICE_URL}${endpointPath}`, {
+      method: "POST",
+      body: formData,
+      signal: controller.signal,
+    });
+    clearTimeout(timeout);
+  } catch (err) {
+    if (err && err.name === "AbortError") {
+      return res.status(504).json({
+        success: false,
+        status: "timeout",
+        error: `${serviceLabel} timed out. Please try again with a clearer photo.`,
+      });
+    }
+    return res.status(503).json({
+      success: false,
+      status: "unavailable",
+      error: "AI service is not available. Make sure the Python service on port 8000 is running.",
+    });
+  }
+
+  if (!response.ok) {
+    const detail = await response.text().catch(() => "");
+    return res.status(response.status === 503 ? 503 : 502).json({
+      success: false,
+      status: "error",
+      error: detail || `${serviceLabel} returned an error.`,
+    });
+  }
+
+  const data = await response.json();
+  return res.json(data);
+}
+
+// POST /api/ocr – forward image to RapidOCR endpoint
+app.post("/api/ocr", upload.single("image"), async (req, res, next) => {
+  try {
+    return await forwardImageToPython(req, res, "/api/ocr", "OCR text detection");
+  } catch (err) {
+    next(err);
+  }
+});
+
+// POST /api/objects – forward image to YOLOv8 object detection endpoint
+app.post("/api/objects", upload.single("image"), async (req, res, next) => {
+  try {
+    return await forwardImageToPython(req, res, "/api/objects", "Object detection");
+  } catch (err) {
+    next(err);
+  }
+});
+
 // ---------------------------------------------------------------------------
 // Error-handling middleware
 // ---------------------------------------------------------------------------
